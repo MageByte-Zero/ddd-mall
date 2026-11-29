@@ -1,0 +1,70 @@
+openapi: 3.0.3
+info:
+  title: ddd-mall internal refund saga
+  version: 1.0.0
+paths:
+  /internal/refund-sagas:
+    post:
+      description: 订单按成交行占额并登记流程。同身份同参返回原流程。
+      security: [{operationsToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderNo, refundNo, lineId, quantity, reason]
+              properties:
+                orderNo: {type: string}
+                refundNo: {type: string}
+                lineId: {type: string}
+                quantity: {type: integer, minimum: 1}
+                reason: {type: string}
+      responses:
+        '202': {description: 保留原动作号和订单流程阶段}
+        '401': {description: 运营凭据无效}
+        '422': {description: 业务规则拒绝或旧记录不自动执行}
+        '503': {description: 新申请入口停用}
+    get:
+      parameters:
+        - {name: orderNo, in: query, required: true, schema: {type: string}}
+        - {name: refundNo, in: query, required: true, schema: {type: string}}
+      security: [{operationsToken: []}]
+      responses:
+        '200': {description: 'actionId, orderNo, refundNo, phase, evidence, attempts, manualReview, lastError'}
+        '404': {description: 申请未纳入 Saga}
+  /internal/refund-sagas/resume:
+    parameters:
+      - {name: orderNo, in: query, required: true, schema: {type: string}}
+      - {name: refundNo, in: query, required: true, schema: {type: string}}
+    post:
+      description: 预算耗尽且已到可重试时间时重置预算，原动作与步骤保留。
+      security: [{operationsToken: []}]
+      responses:
+        '200': {description: 当前流程阶段}
+        '404': {description: 申请未纳入 Saga}
+  /internal/refund-actions/advance:
+    post:
+      description: 支付登记或推进一次原动作，终态返回先前保存的同一份证据。
+      security: [{handoffToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderNo, refundNo, paymentNo, actionId, amountMinor]
+              properties:
+                actionId: {type: string, format: uuid}
+                orderNo: {type: string}
+                refundNo: {type: string}
+                paymentNo: {type: string}
+                amountMinor: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200': {description: 原请求身份和 PENDING / SUCCEEDED / REJECTED / REVIEW，终态附证据}
+        '401': {description: 交接凭据无效}
+        '409': {description: 原支付或退款动作身份、参数冲突}
+components:
+  securitySchemes:
+    operationsToken: {type: apiKey, in: header, name: X-Refund-Operations-Token}
+    handoffToken: {type: apiKey, in: header, name: X-Refund-Handoff-Token}

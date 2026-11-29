@@ -219,6 +219,24 @@ mvn -B -pl mall-order -am -Dsurefire.failIfNoSpecifiedTests=false \
 
 这个测试覆盖两行多退款汇总、旧整单状态、同创建时间的稳定翻页、预览截断及 SQL 调用数。[业务口径](fixtures/requirements/order-list.md) · [查询契约](fixtures/contracts/order-list.yaml)
 
+### 第 24 讲部分退款 Saga
+
+订单按原成交行占额并创建流程，每笔申请关联一个稳定的支付退款动作号。支付服务只使用教学模拟退款协议，订单负责流程推进及最终回记。原整单退款入口沿用既有行为。第 22 讲的订单列表直接读取已有退款记录，回记提交后才反映结果。
+
+从仓库根目录执行。需 JDK 21、Maven、Python 3 及 DDD Compose 中间件。已有 OrbStack 容器直接复用。夹具使用端口 29181–29184 和临时本机 HTTP 端口，单独建立 MySQL schema、RocketMQ 主题和本地日志。
+
+```bash
+docker compose -p ddd -f docker-compose/docker-compose.yml up -d mysql nacos rocketmq-namesrv rocketmq-broker seata-server
+mvn -B -DskipTests package
+python3 fixtures/verification/refund-saga.py
+```
+
+夹具以实际 Java 应用注册原付款并发货。在 MySQL 模拟账本提交后切断回包，再分别强制结束支付和订单进程。输出的 `lostResponse`、`beforeChannelLedger` 和 `compensation` 分别记录资金只退一次、外部副作用前的同号恢复、失败补偿的占额和一次性释放。旧整单迁移可沿用第 21 讲的隔离库步骤，将旧快照换成 `lesson-22`，依次执行 `PartialRefundUpgradeVerification#seedV5` 和当前版本的 `#readV6`。同一个隔离库中应看到 `L24_V6`。
+
+单独运行时，由受控环境向订单设置 `ddd.refund.start-enabled=true`、`ddd.refund.worker-enabled=true`、`ddd.refund.payment-base-url` 和 `ddd.refund.operations-token`。订单及支付使用一致的 `ddd.refund.handoff-token`，支付单独配置教学退款端点 `ddd.refund.channel-base-url`。凭据通过环境或运行配置提供。申请、查询与恢复的 HTTP 路径见 [内部契约](fixtures/contracts/refund-saga.yaml)。默认阶段预算为三次，`ddd.refund.retry-delay-ms`、`ddd.refund.sweep-ms` 和 `ddd.refund.max-attempts` 可按教学环境调节。重试间隔应覆盖一次支付请求的超时预算。
+
+预算耗尽时先查看当前阶段、凭证和失败原因，再调用原申请的 `resume`。该入口仅在到达重试时间后重置原阶段预算。停收新单时关闭 `ddd.refund.start-enabled`，保留推进和原申请查询。自动同号重送依赖教学模拟协议的幂等承诺。[业务规则](fixtures/requirements/refund-saga.md) · [架构决策](docs/adr/ADR-15-recoverable-partial-refund.md)
+
 ## 脚本一览
 
 | 脚本 | 职责 |

@@ -27,6 +27,15 @@ class PartialRefundUpgradeVerification {
 
     @Test void seedV4() {
         assertEquals("4", schemaVersion());
+        seedOldRefunds();
+    }
+
+    @Test void seedV5() {
+        assertEquals("5", schemaVersion());
+        seedOldRefunds();
+    }
+
+    private void seedOldRefunds() {
         Order pending = paid(false);
         Order completed = paid(true);
         var error = assertThrows(OrderDomainException.class, () -> refunds.requestFullRefund(
@@ -34,17 +43,28 @@ class PartialRefundUpgradeVerification {
         assertEquals(OrderStatus.SHIPPED, reload(completed.orderNo()).status());
         assertNull(reload(completed.orderNo()).refund());
         assertTrue(refundFacts(completed.orderNo()).isEmpty());
-        System.out.printf("L21_BASELINE v4 requested=50.00 paid=150.00 status=SHIPPED refundFacts=0 error=%s%n",
-                error.getMessage());
+        System.out.printf("L21_BASELINE v%s requested=50.00 paid=150.00 status=SHIPPED refundFacts=0 error=%s%n",
+                schemaVersion(), error.getMessage());
         refunds.requestFullRefund(new FullRefundCommand(pending.orderNo(), PENDING, Money.of("150"), "整单退款", "fixture"));
         refunds.recordResult(pending.orderNo(), new RefundResult(PENDING, Money.of("150"), UNKNOWN, "old-query"), "fixture");
         refunds.requestFullRefund(new FullRefundCommand(completed.orderNo(), COMPLETED, Money.of("150"), "整单退款", "fixture"));
         refunds.recordResult(completed.orderNo(), new RefundResult(COMPLETED, Money.of("150"), SUCCEEDED, "old-success"), "fixture");
-        System.out.println("L21_V4 seeded=REFUND_REQUESTED/UNKNOWN,REFUNDED/SUCCEEDED");
+        System.out.printf("L21_V%s seeded=REFUND_REQUESTED/UNKNOWN,REFUNDED/SUCCEEDED%n", schemaVersion());
     }
 
     @Test void readV5() {
         assertEquals("5", schemaVersion());
+        verifyOldRefunds();
+    }
+
+    @Test void readV6() {
+        assertEquals("6", schemaVersion());
+        verifyOldRefunds();
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM t_refund_saga", Integer.class));
+        System.out.println("L24_V6 oldRefunds=2 oldPendingFinished=true noAutomaticSaga=true replayFacts=2");
+    }
+
+    private void verifyOldRefunds() {
         Order pending = readByRefundNo(PENDING);
         Order completed = readByRefundNo(COMPLETED);
         assertEquals(OrderStatus.REFUND_REQUESTED, pending.status());

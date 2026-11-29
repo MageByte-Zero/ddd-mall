@@ -362,3 +362,10 @@
 - `GET /internal/order-list` 按用户及订单 ID 游标查询已付款订单。由 `OrderListQueryService` 组织列表对象，`JdbcOrderListReader` 在同库只读事务内分批组装页、成交行与退款摘要。
 - `POST /internal/inventory-reservations/batch-query` 批量查询库存自己的预占记录，一次最多 60 个原引用。订单侧 `FeignOrderListInventory` 在订单库事务之后调用并翻译观察结果；正常查询为空、成功但缺行和超时分别处理。
 - 查询直接使用既有订单、行、退款与库存记录。API 与展示语义见 `fixtures/contracts/order-list.yaml`，技术取舍见 ADR-13；实现不修改既有详情与写路径。
+
+## 第 24 讲 · 部分退款 Saga
+
+- 订单 `RefundApplicationService.startSaga` 将原聚合占额和流程登记放进同一次根版本冲突重判事务。V6 增加 `t_refund_saga`，每个订单申请一个持久化动作号。存量整单和原部分退款入口保留，受流程管理的部分退款由 Saga 回记。
+- 订单 `RefundSagaRunner` 按阶段预算和数据库时间领取进度，版本限制过期执行器的写入。支付结果先保存为待回记或待释放，`finishSaga` 再把聚合结果与流程终态一起提交。
+- 支付 `PaymentRefundService` 验证原付款，V2 的 `t_refund_action` 保存独立动作及资金证据。 `SimulatedRefundChannel` 翻译模拟协议，待查动作先按原身份核查，仅在模拟协议允许时同号重送。
+- 受控入口和结果见 `fixtures/contracts/refund-saga.yaml`，业务口径见 `fixtures/requirements/refund-saga.md`，故障复验见 `fixtures/verification/refund-saga.py` 与项目 README。第 17 讲收款交接及整单退款事件语义沿用既有契约。

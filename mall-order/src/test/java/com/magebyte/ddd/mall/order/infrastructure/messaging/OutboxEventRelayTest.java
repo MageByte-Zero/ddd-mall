@@ -47,7 +47,8 @@ class OutboxEventRelayTest {
     void setUp() {
         outboxMapper = mock(OutboxEventMapper.class);
         eventPublisher = mock(DomainEventPublisher.class);
-        relay = new OutboxEventRelay(outboxMapper, new OutboxEventDelivery(outboxMapper, eventPublisher, objectMapper));
+        relay = new OutboxEventRelay(outboxMapper, new OutboxEventDelivery(outboxMapper, eventPublisher,
+                (id, json) -> { throw new AssertionError("Unexpected integration event " + id); }, objectMapper));
         when(outboxMapper.lockById(org.mockito.ArgumentMatchers.anyLong())).thenAnswer(inv ->
                 outboxMapper.selectList((com.baomidou.mybatisplus.core.conditions.Wrapper<OutboxEventDO>) null).getFirst());
     }

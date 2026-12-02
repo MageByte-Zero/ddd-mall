@@ -111,7 +111,8 @@ class FullRefundPersistenceTest {
         refunds.recordResult(o.orderNo(),new SimulatedRefundChannel().observe(c,RefundResult.Outcome.SUCCEEDED),"simulation");
         List<DomainEvent> sent=new ArrayList<>();
         // Only the external sender is replaced; real row locking, parsing, identity checks and SENT write remain.
-        var delivery=new OutboxEventDelivery(outbox,sent::addAll,json);
+        var delivery=new OutboxEventDelivery(outbox,sent::addAll,
+                (id, payload) -> { throw new AssertionError("Unexpected integration event " + id); },json);
         for(long id:jdbc.queryForList("SELECT id FROM t_outbox_event WHERE aggregate_id=? AND event_type IN ('RefundRequested','RefundCompleted') ORDER BY id",Long.class,o.orderNo()))
             assertEquals(Boolean.TRUE, tx().execute(s->delivery.deliver(id)));
         assertEquals(List.of("RefundRequested","RefundCompleted"),sent.stream().map(DomainEvent::eventName).toList());

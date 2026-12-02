@@ -97,6 +97,7 @@
         <module>mall-inventory</module>
         <module>mall-payment</module>
         <module>mall-order</module>
+        <module>mall-refund-subscriber</module>
         <!-- mall-gateway 在第 20 讲引入时再解除注释 -->
         <!-- <module>mall-gateway</module> -->
     </modules>

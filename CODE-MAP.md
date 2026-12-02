@@ -369,3 +369,9 @@
 - 订单 `RefundSagaRunner` 按阶段预算和数据库时间领取进度，版本限制过期执行器的写入。支付结果先保存为待回记或待释放，`finishSaga` 再把聚合结果与流程终态一起提交。
 - 支付 `PaymentRefundService` 验证原付款，V2 的 `t_refund_action` 保存独立动作及资金证据。 `SimulatedRefundChannel` 翻译模拟协议，待查动作先按原身份核查，仅在模拟协议允许时同号重送。
 - 受控入口和结果见 `fixtures/contracts/refund-saga.yaml`，业务口径见 `fixtures/requirements/refund-saga.md`，故障复验见 `fixtures/verification/refund-saga.py` 与项目 README。第 17 讲收款交接及整单退款事件语义沿用既有契约。
+
+## 第 25 讲 · 部分退款公开事件与双订阅
+
+- `RefundApplicationService.finishSaga` 成功回记确有变更时，`PartialRefundCompletionOutboxWriter` 在当前事务写入 v1 公开 JSON。复用 `t_outbox_event`，无需订单库新增表。`OutboxEventDelivery` 以明确路由原样发送新事实；旧映射与路由沿用。
+- `mall-refund-subscriber` 为售后、财务两个教学角色共用的可执行程序。角色各用独立消费组和数据库。 `RefundSubscriptionHandler.record` 在本地事务内登记 Inbox 与待办或待核对项。真实 RocketMQ 消费和受控 DLQ 恢复共用同一处理方法。
+- 公开契约见 `fixtures/contracts/refund-events.yaml`，业务口径见 `fixtures/requirements/refund-events.md`，取舍见 ADR-16。进程复验见 `fixtures/verification/refund-events.py` 与 README。

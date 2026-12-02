@@ -48,13 +48,15 @@ public class OutboxEventDelivery {
 
     private final OutboxEventMapper outboxMapper;
     private final DomainEventPublisher eventPublisher;
+    private final RefundIntegrationPublisher refundPublisher;
     private final ObjectMapper objectMapper;
 
     public OutboxEventDelivery(OutboxEventMapper outboxMapper,
-                            DomainEventPublisher eventPublisher,
+                            DomainEventPublisher eventPublisher, RefundIntegrationPublisher refundPublisher,
                             ObjectMapper objectMapper) {
         this.outboxMapper = outboxMapper;
         this.eventPublisher = eventPublisher;
+        this.refundPublisher = refundPublisher;
         this.objectMapper = objectMapper;
     }
 
@@ -64,9 +66,9 @@ public class OutboxEventDelivery {
         OutboxEventDO row = outboxMapper.lockById(id);
         if (row == null || !OutboxEventDO.STATUS_PENDING.equals(row.getStatus())
                 || (row.getNextRetryAt() != null && row.getNextRetryAt().isAfter(LocalDateTime.now()))) return false;
-        DomainEvent event;
+        Runnable send;
         try {
-            event = toDomainEvent(row);
+            send = prepareSend(row);
         } catch (JsonProcessingException e) {
             // payload 无法反序列化：重试再多次结果都一样，直接 FAILED，避免毒消息占住轮询
             log.error("Outbox 事件 payload 损坏，标记 FAILED: id={}, eventId={}, eventType={}",
@@ -76,7 +78,7 @@ public class OutboxEventDelivery {
         }
         try {
             // 先发：复用第 8 讲的 RocketMQ 发布路径（topic/tag/keys/JSON 转换都在那里）
-            eventPublisher.publishAll(List.of(event));
+            send.run();
         } catch (Exception e) {
             // 发送失败（broker 宕机、网络抖动）：行保持 PENDING，退避后下一轮重试
             log.warn("Outbox 事件投递失败，将退避重试: id={}, eventId={}, retryCount={}",
@@ -89,6 +91,20 @@ public class OutboxEventDelivery {
         log.info("Outbox 事件已投递: id={}, eventId={}, eventType={}, orderNo={}",
                 row.getId(), row.getEventId(), row.getEventType(), row.getAggregateId());
         return true;
+    }
+
+    private Runnable prepareSend(OutboxEventDO row) throws JsonProcessingException {
+        if (OrderPartialRefundCompleted.TYPE.equals(row.getEventType())) {
+            var event = objectMapper.readValue(row.getPayload(), OrderPartialRefundCompleted.class);
+            if (event == null || !row.getEventId().equals(event.eventId())
+                    || !row.getEventType().equals(event.eventType()) || !row.getAggregateId().equals(event.orderNo())
+                    || event.schemaVersion() != 1) {
+                throw new JsonProcessingException("部分退款 Outbox 身份或版本不一致") {};
+            }
+            return () -> refundPublisher.publishRefundCompletion(row.getEventId(), row.getPayload());
+        }
+        DomainEvent event = toDomainEvent(row);
+        return () -> eventPublisher.publishAll(List.of(event));
     }
 
     private DomainEvent toDomainEvent(OutboxEventDO row) throws JsonProcessingException {

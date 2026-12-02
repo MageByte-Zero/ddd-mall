@@ -1,0 +1,42 @@
+asyncapi: 2.6.0
+info:
+  title: ddd-mall order partial refund events
+  version: 1.0.0
+channels:
+  order-refund-events:
+    description: 单独的退款集成主题。订单发布，售后和财务分别建立集群消费组。
+    subscribe:
+      message:
+        $ref: '#/components/messages/OrderPartialRefundCompleted'
+components:
+  messages:
+    OrderPartialRefundCompleted:
+      name: OrderPartialRefundCompleted
+      title: 订单已回记本笔部分退款成功
+      description: 由订单在 Saga 管理的部分退款成功回记时登记。时间和金额都对应本笔申请。
+      contentType: application/json
+      bindings:
+        rocketmq:
+          tag: OrderPartialRefundCompleted
+          keys: eventId
+      payload:
+        type: object
+        required: [eventId, eventType, schemaVersion, occurredAt, orderNo, refundNo, lineId, amountMinor, currency]
+        additionalProperties: true
+        properties:
+          eventId: {type: string, format: uuid}
+          eventType: {const: OrderPartialRefundCompleted}
+          schemaVersion: {type: integer, const: 1}
+          occurredAt:
+            type: string
+            format: date-time
+            description: '订单成功回记所记录的 UTC 时间，以 Z 结尾。'
+          orderNo: {type: string, minLength: 1, maxLength: 64}
+          refundNo: {type: string, minLength: 1, maxLength: 64}
+          lineId: {type: string, minLength: 1, maxLength: 64}
+          amountMinor:
+            type: integer
+            format: int64
+            minimum: 1
+            description: 本笔退款金额，单位分。
+          currency: {const: CNY}

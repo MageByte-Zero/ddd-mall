@@ -237,6 +237,24 @@ python3 fixtures/verification/refund-saga.py
 
 预算耗尽时先查看当前阶段、凭证和失败原因，再调用原申请的 `resume`。该入口仅在到达重试时间后重置原阶段预算。停收新单时关闭 `ddd.refund.start-enabled`，保留推进和原申请查询。自动同号重送依赖教学模拟协议的幂等承诺。[业务规则](fixtures/requirements/refund-saga.md) · [架构决策](docs/adr/ADR-15-recoverable-partial-refund.md)
 
+### 第 25 讲部分退款公开事件与双订阅
+
+订单成功回记 Saga 部分退款时，按 v1 契约写入既有 Outbox。中继将原 JSON 发到 `order-refund-events:OrderPartialRefundCompleted`，原整单退款、发货和支付事件继续使用既有路由。售后消费后生成通知待办，财务消费后生成待核对项。业务完成以各自的本地事务为准。
+
+从仓库根目录执行。需要 JDK 21、Maven、Python 3 和 DDD Compose 中间件。可直接复用已有 OrbStack 容器。夹具自动起六个 Java 进程（端口 29281–29286），创建隔离 MySQL schema、RocketMQ topic 和消费组，结束后停止本次进程。可通过 `SPRING_DATASOURCE_USERNAME` 和 `SPRING_DATASOURCE_PASSWORD` 提供测试账号。默认从本机 Compose 的教学 MySQL 配置读取。
+
+```bash
+docker compose -p ddd -f docker-compose/docker-compose.yml up -d mysql nacos rocketmq-namesrv rocketmq-broker seata-server
+mvn -B -DskipTests package
+python3 fixtures/verification/refund-events.py
+```
+
+查验输出中的 `publication`、`independentGroups`、`producerRedelivery`、`deadLetterRecovery`、`legalR2` 和 `contractChecks`。夹具在 MySQL 约束处注入写入故障，在 RocketMQ 中读取实际死信原文。故障测试使用单次消费重试预算，方便观察死信。
+
+单独启动 `mall-refund-subscriber` 时，两个进程分别设置 `ddd.refund.subscription-role=AFTER_SALES` 或 `FINANCE`，分别指定自己的已有 MySQL schema（Spring 数据源 URL 和授权账号）；应用用 Flyway 建表。消费组缺省为 `refund-after-sales-v1` 和 `refund-finance-v1`，可通过 `ddd.refund.consumer-group` 配置。确保订阅侧 `ddd.refund.events-topic` 与订单侧一致，Broker 上已准备该主题。测试与生产消费组应隔离。
+
+单订阅恢复时，先检查该角色的 `%DLQ%<消费组>` 中的原消息，核对原 `eventId`、来源和故障原因。修复后，将原 JSON 作为请求体提交给该角色的 `POST /internal/refund-events/replay`，并带上 `X-Event-Id` 和配置的 `X-Refund-Replay-Token`。返回 204 表示订阅本地事务已提交或原业务动作已记录。受控恢复不推进 Broker 死信队列位置，原死信按留存策略管理。 [事件契约](fixtures/contracts/refund-events.yaml) · [ADR-16](docs/adr/ADR-16-refund-completion-integration-event.md)
+
 ## 脚本一览
 
 | 脚本 | 职责 |

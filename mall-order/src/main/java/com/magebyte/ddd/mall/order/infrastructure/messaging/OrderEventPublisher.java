@@ -29,7 +29,7 @@ import org.apache.rocketmq.client.producer.SendStatus;
  * 回滚的事务连 outbox 行一起回滚，幽灵事件在更上游被堵住。
  */
 @Component
-public class OrderEventPublisher implements DomainEventPublisher {
+public class OrderEventPublisher implements DomainEventPublisher, RefundIntegrationPublisher {
 
     /** 订单领域事件统一 topic；事件名以 tag 区分。 */
     public static final String TOPIC = "order-events";
@@ -38,6 +38,9 @@ public class OrderEventPublisher implements DomainEventPublisher {
 
     @org.springframework.beans.factory.annotation.Value("${ddd.order.events-topic:order-events}")
     private String topic = TOPIC;
+
+    @org.springframework.beans.factory.annotation.Value("${ddd.refund.events-topic:order-refund-events}")
+    private String refundTopic = "order-refund-events";
 
     private final RocketMQTemplate rocketMQTemplate;
 
@@ -50,15 +53,22 @@ public class OrderEventPublisher implements DomainEventPublisher {
         for (DomainEvent event : events) {
             // RocketMQ destination 语法：topic:tag
             String destination = topic + ":" + event.eventName();
-            Message<DomainEvent> message = MessageBuilder.withPayload(event)
-                    .setHeader(RocketMQHeaders.KEYS, event.eventId())
-                    .build();
-            SendResult result = rocketMQTemplate.syncSend(destination, message);
-            if (result == null || result.getSendStatus() != SendStatus.SEND_OK) {
-                throw new IllegalStateException("Broker 未确认 SEND_OK: " + result);
-            }
+            send(destination, event.eventId(), event);
             log.info("领域事件已发布: name={}, eventId={}, orderNo={}, destination={}",
                     event.eventName(), event.eventId(), event.orderNo(), destination);
+        }
+    }
+
+    @Override
+    public void publishRefundCompletion(String eventId, String storedJson) {
+        send(refundTopic + ":" + OrderPartialRefundCompleted.TYPE, eventId, storedJson);
+    }
+
+    private void send(String destination, String eventId, Object payload) {
+        Message<?> message = MessageBuilder.withPayload(payload).setHeader(RocketMQHeaders.KEYS, eventId).build();
+        SendResult result = rocketMQTemplate.syncSend(destination, message);
+        if (result == null || result.getSendStatus() != SendStatus.SEND_OK) {
+            throw new IllegalStateException("Broker 未确认 SEND_OK: " + result);
         }
     }
 }

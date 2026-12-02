@@ -7,6 +7,8 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.UUID;
@@ -18,12 +20,15 @@ public class RefundApplicationService {
     private static final int MAX_ATTEMPTS = 3;
     private final OrderRepository orders;
     private final RefundSagaStore sagas;
+    private final PartialRefundCompletionOutbox completionOutbox;
     private final TransactionTemplate attemptTransaction;
 
     public RefundApplicationService(OrderRepository orders, RefundSagaStore sagas,
+                                    PartialRefundCompletionOutbox completionOutbox,
                                     PlatformTransactionManager transactionManager) {
         this.orders = orders;
         this.sagas = sagas;
+        this.completionOutbox = completionOutbox;
         this.attemptTransaction = new TransactionTemplate(transactionManager);
         this.attemptTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -94,7 +99,11 @@ public class RefundApplicationService {
             var result = new RefundResult(saga.refundNo(), Money.of(BigDecimal.valueOf(saga.amountMinor(), 2)),
                     succeeded ? RefundResult.Outcome.SUCCEEDED : RefundResult.Outcome.REJECTED, saga.evidence());
             Order order = find(saga.orderNo());
-            if (order.recordPartialRefundResult(result, LocalDateTime.now())) orders.save(order);
+            Instant recordedAt = Instant.now();
+            if (order.recordPartialRefundResult(result, LocalDateTime.ofInstant(recordedAt, ZoneId.systemDefault()))) {
+                Order saved = orders.save(order);
+                if (succeeded) completionOutbox.append(saved.orderNo(), saved.partialRefund(saga.refundNo()), recordedAt);
+            }
             return null;
         });
     }

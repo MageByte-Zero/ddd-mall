@@ -206,7 +206,19 @@ def run(port, modes, trace, controls):
         assert effect_count(role, "R1") == inbox_count(role, key1) == 1
 
     fail_finance_write()
-    saga.saga_http(body=saga.command(order_no, line, "R2"), status=202)
+    controls["holdPaymentResults"] = True
+    r2 = saga.saga_http(body=saga.command(order_no, line, "R2"), status=202)
+    wait(lambda: lab.sql(f"SELECT phase FROM t_refund_action WHERE action_id='{r2['actionId']}'", "payment"),
+         lambda phase: phase == "SUCCEEDED", "payment confirmed R2 before order records it")
+    before_recording = {
+        "httpStatus": 202, "paymentPhase": "SUCCEEDED",
+        "orderPhase": saga.lookup(order_no, "R2")["phase"], "outboxR2": event("R2"),
+    }
+    assert before_recording["orderPhase"] == "WAITING_PAYMENT"
+    assert before_recording["outboxR2"] is None, ("R2 published before order recording", before_recording)
+    controls["holdPaymentResults"] = False
+    if saga.lookup(order_no, "R2")["manualReview"]:
+        saga.resume_paused(order_no, "R2")
     second, raw2, _ = wait(lambda: event("R2"), lambda row: row and row[2] == "SENT", "published legal R2")
     assert second["eventId"] != key1 and second["lineId"] == first["lineId"]
     wait(lambda: effect_count("sales", "R2"), lambda count: count == 1, "sales processes R2")
@@ -221,6 +233,15 @@ def run(port, modes, trace, controls):
     replay("finance", key2, dead)
     assert effect_count("finance", "R2") == inbox_count("finance", key2) == 1
     assert effect_count("sales", "R2") == inbox_count("sales", key2) == 1
+    amounts = {role: [int(amount) for amount in lab.sql(
+        f"SELECT amount_minor FROM {TABLE[role]} ORDER BY refund_no", role).splitlines()] for role in GROUP}
+    semantic_result = {"beforeRecording": before_recording, "publishedR2": second,
+                       "summaryRefunded": saga.summary(order_no)["refundedAmount"],
+                       "subscriberAmountsMinor": amounts,
+                       "financeRecoveryHttpStatus": 204, "dlqPayloadMatches": dead == raw2}
+    assert second["amountMinor"] == 5000 and amounts == {"sales": [5000, 5000], "finance": [5000, 5000]}, (
+        "R2 must publish and record the amount of this application (5000 fen)", semantic_result)
+    assert semantic_result["summaryRefunded"] == 100, semantic_result
 
     changed = {**second, "amountMinor": 5001}
     replay("finance", key2, json.dumps(changed).encode(), 409)
@@ -253,6 +274,7 @@ def run(port, modes, trace, controls):
         "deadLetterRecovery": {"financeDlq": True, "salesDlq": False, "originalPayloadMatches": True,
                                "financeRecoveryReplayEffects": 1},
         "legalR2": {"sameOrderAndLine": True, "effectRowsPerRole": 2},
+        "semanticContract": semantic_result,
         "contractChecks": {"changedPayloadRejected": True, "businessConflictRejected": True,
                            "unsupportedVersionRejected": True, "missingFieldRejected": True,
                            "v1OptionalAdditionAccepted": True},

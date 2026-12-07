@@ -375,3 +375,8 @@
 - `RefundApplicationService.finishSaga` 成功回记确有变更时，`PartialRefundCompletionOutboxWriter` 在当前事务写入 v1 公开 JSON。复用 `t_outbox_event`，无需订单库新增表。`OutboxEventDelivery` 以明确路由原样发送新事实；旧映射与路由沿用。
 - `mall-refund-subscriber` 为售后、财务两个教学角色共用的可执行程序。角色各用独立消费组和数据库。 `RefundSubscriptionHandler.record` 在本地事务内登记 Inbox 与待办或待核对项。真实 RocketMQ 消费和受控 DLQ 恢复共用同一处理方法。
 - 公开契约见 `fixtures/contracts/refund-events.yaml`，业务口径见 `fixtures/requirements/refund-events.md`，取舍见 ADR-16。进程复验见 `fixtures/verification/refund-events.py` 与 README。
+
+## 第 26 讲 · 退款事件语义契约校验
+
+- `PartialRefundCompletionContractTest` 调用现有写入器，捕获其拟入库的 v1 载荷并核对固定业务预期。
+- `fixtures/verification/refund-events.py` 增加 R2 的发布时点、累计摘要和两组逐笔金额断言。三份候选补丁仅用于隔离验证，正常 Java 交易路径、对外 API、消息与数据库结构沿用第 25 讲。

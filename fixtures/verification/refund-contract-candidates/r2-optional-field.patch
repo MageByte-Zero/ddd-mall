@@ -1,0 +1,13 @@
+--- a/mall-order/src/main/java/com/magebyte/ddd/mall/order/infrastructure/messaging/PartialRefundCompletionOutboxWriter.java
++++ b/mall-order/src/main/java/com/magebyte/ddd/mall/order/infrastructure/messaging/PartialRefundCompletionOutboxWriter.java
+@@ -33,7 +33,9 @@
+         row.setAggregateId(orderNo);
+         row.setEventType(event.eventType());
+         try {
+-            row.setPayload(json.writeValueAsString(event));
++            com.fasterxml.jackson.databind.node.ObjectNode payload = json.valueToTree(event);
++            if ("R2".equals(refund.refundNo())) payload.put("sourceHint", "saga");
++            row.setPayload(json.writeValueAsString(payload));
+         } catch (JsonProcessingException invalid) {
+             throw new IllegalStateException("部分退款事件无法序列化", invalid);
+         }

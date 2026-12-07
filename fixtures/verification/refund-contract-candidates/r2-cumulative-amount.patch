@@ -1,0 +1,11 @@
+--- a/mall-order/src/main/java/com/magebyte/ddd/mall/order/infrastructure/messaging/PartialRefundCompletionOutboxWriter.java
++++ b/mall-order/src/main/java/com/magebyte/ddd/mall/order/infrastructure/messaging/PartialRefundCompletionOutboxWriter.java
+@@ -26,7 +26,7 @@
+     public void append(String orderNo, PartialRefund refund, Instant occurredAt) {
+         long amountMinor = refund.amount().amount().movePointRight(2).longValueExact();
+         var event = OrderPartialRefundCompleted.v1(occurredAt.toString(), orderNo, refund.refundNo(),
+-                refund.lineId(), amountMinor);
++                refund.lineId(), "R2".equals(refund.refundNo()) ? 10_000L : amountMinor);
+         var row = new OutboxEventDO();
+         row.setEventId(event.eventId());
+         row.setAggregateType("Order");

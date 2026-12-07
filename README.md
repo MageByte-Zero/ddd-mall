@@ -255,6 +255,26 @@ python3 fixtures/verification/refund-events.py
 
 单订阅恢复时，先检查该角色的 `%DLQ%<消费组>` 中的原消息，核对原 `eventId`、来源和故障原因。修复后，将原 JSON 作为请求体提交给该角色的 `POST /internal/refund-events/replay`，并带上 `X-Event-Id` 和配置的 `X-Refund-Replay-Token`。返回 204 表示订阅本地事务已提交或原业务动作已记录。受控恢复不推进 Broker 死信队列位置，原死信按留存策略管理。 [事件契约](fixtures/contracts/refund-events.yaml) · [ADR-16](docs/adr/ADR-16-refund-completion-integration-event.md)
 
+### 第 26 讲退款事件的语义契约测试
+
+订单发布的 `amountMinor` 表示本次退款申请金额（分），订单列表的 `refundedAmount` 表示已成功退款的累计值（元）。既有 R1、R2 场景各退 ¥50，发布和订阅两端应各观察到两个 5000 分，列表累计为 ¥100。
+
+从仓库根目录执行。第一条命令运行 Java 载荷断言，可用于 CI 快速反馈。后两条命令依赖第 25 讲同样的本地中间件及端口，核对支付已确认而订单未回记、实际投递及两个角色落库。
+
+```bash
+mvn -B -pl mall-order -am -Dtest=PartialRefundCompletionContractTest -Dsurefire.failIfNoSpecifiedTests=false test
+mvn -B -DskipTests package
+python3 fixtures/verification/refund-events.py
+```
+
+对照结果在 `semanticContract`。要重现候选变更，在包含本讲的独立检出目录中，每次从原版开始，使用 `git apply fixtures/verification/refund-contract-candidates/<文件名>` 应用一份补丁，再跑上述命令。金额候选的 Java 用例应失败，复跑时仍继续打包并运行进程夹具，才能看到真实消费结果。
+
+| 文件 | 预期结果 |
+|---|---|
+| `r2-cumulative-amount.patch` | Java 断言报预期 5000、实际 10000。进程夹具在财务记录错误金额后拒绝该变更。 |
+| `r2-early-completion.patch` | Java 载荷断言通过。进程夹具在支付确认、订单仍等待交接时发现成功 Outbox，立即失败。 |
+| `r2-optional-field.patch` | R2 首发携带可选字段。进程夹具通过，财务可从死信原文恢复且金额仍为 5000。 |
+
 ## 脚本一览
 
 | 脚本 | 职责 |

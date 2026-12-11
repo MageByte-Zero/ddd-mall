@@ -48,13 +48,14 @@ def rocket(command, *args, check=True):
     return result.stdout
 
 
-def start_order(port):
+def start_order(port, *, accept_new=True, worker=True):
     lab.start("order", lab.jar("order"), "--spring.cloud.nacos.discovery.register-enabled=false",
               "--ddd.order.event-logger-enabled=false", "--ddd.payment.new-orders-enabled=true",
               "--ddd.payment.consumer-enabled=true", f"--ddd.payment.consumer-group=pay-l25-{lab.RUN}",
               f"--ddd.order.catalog-base-url=http://127.0.0.1:{lab.PORTS['product']}",
               "--ddd.outbox.relay-initial-delay-ms=100", "--ddd.outbox.relay-interval-ms=800",
-              "--ddd.refund.start-enabled=true", "--ddd.refund.worker-enabled=true",
+              f"--ddd.refund.start-enabled={str(accept_new).lower()}",
+              f"--ddd.refund.worker-enabled={str(worker).lower()}",
               f"--ddd.refund.operations-token={saga.OPS}", f"--ddd.refund.handoff-token={saga.HANDOFF}",
               f"--ddd.refund.payment-base-url=http://127.0.0.1:{port}",
               "--ddd.refund.sweep-ms=200", "--ddd.refund.retry-delay-ms=3000",

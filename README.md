@@ -275,6 +275,21 @@ python3 fixtures/verification/refund-events.py
 | `r2-early-completion.patch` | Java 载荷断言通过。进程夹具在支付确认、订单仍等待交接时发现成功 Outbox，立即失败。 |
 | `r2-optional-field.patch` | R2 首发携带可选字段。进程夹具通过，财务可从死信原文恢复且金额仍为 5000。 |
 
+### 第 28 讲退款额度、原动作恢复与事件重投
+
+同一订单行有两件成交价 ¥50 的商品。R1 的渠道结果暂不可得，R2 和 R3 争最后一件。夹具在真实 MySQL 中暂时锁住订单行，观察两个申请都已发出带同一版本条件的更新，再放开写入。R2 完成后重启订单和支付，按原动作恢复 R1，随后经 RocketMQ 重投保存的 R2 事件。
+
+使用第 25 讲的中间件与本地测试账号，从仓库根目录执行：
+
+```bash
+mvn -B -DskipTests package
+python3 fixtures/verification/refund-fault-sequence.py
+```
+
+夹具使用隔离的测试库、主题和消费组，六个 Java 进程使用 29281–29286 端口。与退款事件夹具串行运行。测试账号需要读取 MySQL `performance_schema.data_lock_waits`、`data_locks` 和 `threads`，以确认两个版本化更新已经到达数据库。模拟渠道用独立账本记录实际退款次数。脚本退出时停止自己启动的进程。
+
+检查输出中的 `r1Unknown`、`lastUnitRace`、`resumed` 和 `redelivery`。成功时 R2 为 HTTP 202，R3 因数量超限为 HTTP 422。R1、R2 各留一笔渠道账本；成功事件顺序为 R2、R1；两组在收到 R2 重投后仍各只有两笔 5000 分记录。
+
 ## 脚本一览
 
 | 脚本 | 职责 |

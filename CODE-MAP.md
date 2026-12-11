@@ -380,3 +380,8 @@
 
 - `PartialRefundCompletionContractTest` 调用现有写入器，捕获其拟入库的 v1 载荷并核对固定业务预期。
 - `fixtures/verification/refund-events.py` 增加 R2 的发布时点、累计摘要和两组逐笔金额断言。三份候选补丁仅用于隔离验证，正常 Java 交易路径、对外 API、消息与数据库结构沿用第 25 讲。
+
+## 第 28 讲 · 退款故障组合验证
+
+- `fixtures/verification/refund-fault-sequence.py` 在一张订单上记录 R1 未知占额、R2/R3 同版本写入竞争、R2 先回记、R1 按原动作恢复及 R2 原样重投的证据。
+- 复用第 25 讲的应用进程与订阅夹具。增加测试启动参数以分别控制退款受理和推进，交易 Java 代码与公开契约沿用原实现。
